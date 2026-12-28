@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no" />
+  <title>RIDGELINE // Off-Road Physics</title>
+  <style>
+    :html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101313;font-family:Inter,Arial,sans-serif}*{box-sizing:border-box}canvas{display:block}.hud{position:fixed;inset:0;pointer-events:none;color:white;text-shadow:0 2px 10px #000}.top{position:absolute;top:26px;left:32px}.brand{font-weight:900;font-size:13px;letter-spacing:.22em}.brand b{color:#e9ff45}.subtitle{font-size:10px;letter-spacing:.18em;text-transform:uppercase;opacity:.65;margin-top:6px}.speed{position:absolute;right:34px;bottom:30px;text-align:right}.speed .number{font-family:"Arial Black",Impact,sans-serif;font-size:68px;line-height:.82;letter-spacing:-.05em}.speed .unit{font-size:10px;letter-spacing:.25em;margin-top:10px}.gear{position:absolute;right:36px;bottom:116px;width:38px;height:38px;border:1px solid rgba(255,255,255,.35);border-radius:50%;display:grid;place-items:center;font-weight:900}.lap{position:absolute;left:32px;bottom:34px}.lap-label{font-size:9px;text-transform:uppercase;letter-spacing:.22em;opacity:.65}.lap-time{font-family:"Arial Black",Impact,sans-serif;font-size:27px;margin-top:4px}.checkpoint{position:absolute;top:26px;right:34px;text-align:right}.checkpoint span{display:block;font-size:9px;letter-spacing:.18em;text-transform:uppercase;opacity:.65}.checkpoint b{font-size:17px}.countdown{position:absolute;inset:0;display:grid;place-items:center;font-family:"Arial Black",Impact,sans-serif;font-size:130px;opacity:0;transition:opacity .15s}.countdown.show{opacity:1}.controls{position:absolute;bottom:28px;left:50%;transform:translateX(-50%);display:flex;gap:8px;pointer-events:none}.key{width:42px;height:42px;border:1px solid rgba(255,255,255,.25);border-radius:6px;display:grid;place-items:center;background:rgba(10,12,12,.35);font-size:11px;font-weight:800}.touch{display:none}.toast{position:absolute;top:72px;left:50%;transform:translate(-50%,-10px);padding:9px 14px;border:1px solid rgba(255,255,255,.18);background:rgba(12,15,14,.75);border-radius:20px;font-size:10px;text-transform:uppercase;letter-spacing:.15em;opacity:0;transition:.25s}.toast.show{opacity:1;transform:translate(-50%,0)}@media(max-width:700px){.top{top:16px;left:18px}.subtitle{display:none}.checkpoint{top:16px;right:18px}.speed{right:18px;bottom:92px}.speed .number{font-size:48px}.gear{right:20px;bottom:154px}.lap{left:18px;bottom:92px}.lap-time{font-size:21px}.controls{display:none}.touch{display:flex;position:absolute;left:18px;right:18px;bottom:18px;justify-content:space-between}.touch .cluster{display:flex;gap:8px}.touch button{pointer-events:auto;width:58px;height:58px;border-radius:50%;border:1px solid rgba(255,255,255,.28);background:rgba(10,12,12,.38);color:white;font-size:18px;touch-action:none}.countdown{font-size:88px}}
+  </style>
+</head>
+<body>
+  <div class="hud">
+    <div class="top"><div class="brand">RIDGE<b>LINE</b></div><div class="subtitle">Alpine challenge // Stage 01</div></div>
+    <div class="checkpoint"><span>Checkpoint</span><b id="checkpoint">1 / 4</b></div>
+    <div class="lap"><div class="lap-label">Best lap</div><div class="lap-time" id="time">00:00.000</div></div>
+    <div class="gear" id="gear">D</div>
+    <div class="speed"><div class="number" id="speed">000</div><div class="unit">KM/H</div></div>
+    <div class="controls"><div class="key">W</div><div class="key">A</div><div class="key">S</div><div class="key">D</div></div>
+    <div class="touch"><div class="cluster"><button id="left">◀</button><button id="right">▶</button></div><div class="cluster"><button id="brake">▼</button><button id="gas">▲</button></div></div>
+    <div class="countdown" id="countdown">3</div>
+    <div class="toast" id="toast">Checkpoint 1</div>
+  </div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","cannon":"https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import * as CANNON from 'cannon';
+
+const scene=new THREE.Scene(); scene.background=new THREE.Color(0x91a8aa); scene.fog=new THREE.FogExp2(0x91a8aa,.006);
+const camera=new THREE.PerspectiveCamera(55,innerWidth/innerHeight,.1,1000);
+const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'}); renderer.setSize(innerWidth,innerHeight); renderer.setPixelRatio(Math.min(devicePixelRatio,2)); renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap; renderer.outputColorSpace=THREE.SRGBColorSpace; renderer.toneMapping=THREE.ACESFilmaticToneMapping; renderer.toneMappingExposure=.95; document.body.prepend(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xdcefff,0x50604b,2));
+const sun=new THREE.DirectionalLight(0xfff1c4,3); sun.position.set(-60,90,35); sun.castShadow=true; sun.shadow.mapSize.set(2048,2048); sun.shadow.camera.left=-100;sun.shadow.camera.right=100;sun.shadow.camera.top=100;sun.shadow.camera.bottom=-100;scene.add(sun);
+
+const world=new CANNON.World({gravity:new CANNON.Vec3(0,-9.82,0)}); world.broadphase=new CANNON.SAPBroadphase(world); world.allowSleep=true;
+const groundMat=new CANNON.Material('ground'),wheelMat=new CANNON.Material('wheel'),wheelContact=new CANNON.ContactMaterial(wheelMat,groundMat,{friction:.55,restitution:.05,contactEquationStiffness:1e8});world.addContactMaterial(wheelContact);
+
+function noise(x,z){return .55*Math.sin(x*.035)+.35*Math.cos(z*.04)+.22*Math.sin((x+z)*.06)}
+const terrainGeo=new THREE.PlaneGeometry(210,210,70,70); terrainGeo.rotateX(-Math.PI/2); const p=terrainGeo.attributes.position;
+for(let i=0;i<p.count;i++){const x=p.getX(i),z=p.getZ(i);p.setY(i,noise(x,z));}
+terrainGeo.computeVertexNormals();const terrain=new THREE.Mesh(terrainGeo,new THREE.MeshStandardMaterial({color:0x6f8061,roughness:.95}));terrain.receiveShadow=true;scene.add(terrain);
+const terrainBody=new CANNON.Body({mass:0,shape:new CANNON.Plane(),material:groundMat});terrainBody.quaternion.setFromEuler(-Math.PI/2,0,0);world.addBody(terrainBody);
+
+// mountains
+for(let i=0;i<18;i++){const a=i/18*Math.PI*2,r=105+(i%3)*8,h=25+(i%4)*8,g=new THREE.ConeGeometry(24,h,5),m=new THREE.MeshStandardMaterial({color:i%3?0x718078:0x87918a,roughness:1});const mountain=new THREE.Mesh(g,m);mountain.position.set(Math.cos(a)*r,h/2-5,Math.sin(a)*r);mountain.rotation.y=a;scene.add(mountain)}
+// road ribbon
+function roadPoint(t){return new THREE.Vector3(Math.sin(t*.7)*38+Math.sin(t*1.7)*8,0,Math.cos(t*.55)*43)}
+const roadPts=[];for(let i=0;i<=300;i++)roadPts.push(roadPoint(i/300*Math.PI*2));const roadCurve=new THREE.CatmullRomCurve3(roadPts,true);const roadFrames=roadCurve.computeFrenetFrames(300,false);const roadGeo=new THREE.BufferGeometry();const verts=[],uv=[],idx=[];
+for(let i=0;i<=300;i++){const center=roadCurve.getPoint(i/300),y=noise(center.x,center.z)+.08;for(let s=-1;s<=1;s+=2){const side=roadFrames.normals[i]*s*5.2;verts.push(center.x+side.x,y+side.y,center.z+side.z);uv.push(i/300,s)} }
+for(let i=0;i<300;i++){let a=i*2,b=a+1,c=a+2,d=a+3;idx.push(a,c,b,b,c,d)}roadGeo.setAttribute('position',new THREE.Float32BufferAttribute(verts,3));roadGeo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));roadGeo.setIndex(idx);roadGeo.computeVertexNormals();const road=new THREE.Mesh(roadGeo,new THREE.MeshStandardMaterial({color:0x77766c,roughness:.92}));road.receiveShadow=true;scene.add(road);
+
+// barriers, trees and rocks
+const barrelMat=new THREE.MeshStandardMaterial({color:0xd65f31,roughness:.7});
+for(let i=0;i<26;i++){const t=i/26,h=Math.sin(t*Math.PI)*4.5;const p=roadCurve.getPoint(t);const n=roadFrames.normals[i];for(let s of [-1,1]){const rock=new THREE.Mesh(new THREE.DodecahedronGeometry(1.2+(i%3)*.35),new THREE.MeshStandardMaterial({color:0x8b8171,roughness:1}));rock.position.set(p.x+n.x*s*7,p.y+noise(p.x+n.x*s*7,p.z+n.z*s*7)+.6,p.z+n.z*s*7);rock.rotation.set(i,.3*i,.2*i);rock.castShadow=true;scene.add(rock)}}
+for(let i=0;i<90;i++){const a=i*2.399,r=54+(i%7)*7,x=Math.cos(a)*r,z=Math.sin(a)*r,y=noise(x,z);const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.12,.18,2.8,6),new THREE.MeshStandardMaterial({color:0x4b4435}));trunk.position.set(x,y+1.4,z);trunk.castShadow=true;scene.add(trunk);const crown=new THREE.Mesh(new THREE.ConeGeometry(1.7,5,7),new THREE.MeshStandardMaterial({color:i%3?0x40533e:0x506248,roughness:1}));crown.position.set(x,y+4,z);crown.castShadow=true;scene.add(crown)}
+
+// checkpoints
+const checkpoints=[.04,.28,.52,.76].map(t=>roadCurve.getPoint(t));checkpoints.forEach((c,i)=>{const frame=new THREE.Group();const mat=new THREE.MeshStandardMaterial({color:i%2?0xe9ff45:0xf2f0dd,emissive:i%2?0x384000:0x000000});for(let s of [-1,1]){const post=new THREE.Mesh(new THREE.BoxGeometry(.25,4,.25),mat);post.position.set(s*5,2,0);frame.add(post)}const top=new THREE.Mesh(new THREE.BoxGeometry(10.2,.25,.25),mat);top.position.y=4;frame.add(top);frame.position.copy(c);frame.position.y=noise(c.x,c.z)+.1;frame.lookAt(c.clone().add(roadCurve.getTangent(.04)));scene.add(frame)});
+
+// vehicle
+const car=new CANNON.Body({mass:1200,position:new CANNON.Vec3(-34,3,42),angularDamping:.4,linearDamping:.08});const chassis=new CANNON.Box(new CANNON.Vec3(1.05,.38,2.15));car.addShape(chassis,new CANNON.Vec3(0,.1,0));world.addBody(car);
+const vehicle=new CANNON.RaycastVehicle({chassisBody:car,indexRightAxis:0,indexUpAxis:1,indexForwardAxis:2});
+for(let x of [-1.05,1.05])for(let z of [-1.45,1.45])vehicle.addWheel({radius:.48,directionLocal:new CANNON.Vec3(0,-1,0),suspensionStiffness:45,suspensionRestLength:.38,frictionSlip:3.6,rollInfluence:.12,maxSuspensionForce:1e5,axleLocal:new CANNON.Vec3(-1,0,0),chassisConnectionPointLocal:new CANNON.Vec3(x,-.15,z),dampingRelaxation:3,dampingCompression:4.8});vehicle.addToWorld(world);
+const carGroup=new THREE.Group();const body=new THREE.Mesh(new THREE.BoxGeometry(2.1,.75,4.3),new THREE.MeshStandardMaterial({color:0xe3dfcf,roughness:.45,metalness:.12}));body.position.y=.3;body.castShadow=true;carGroup.add(body);const cabin=new THREE.Mesh(new THREE.BoxGeometry(1.75,.65,1.9),new THREE.MeshStandardMaterial({color:0x1d292a,roughness:.25,metalness:.2}));cabin.position.set(0,.85,-.2);cabin.castShadow=true;carGroup.add(cabin);const roof=new THREE.Mesh(new THREE.BoxGeometry(1.55,.12,1.55),new THREE.MeshStandardMaterial({color:0xd8d5c7,roughness:.4}));roof.position.set(0,1.22,-.2);roof.castShadow=true;carGroup.add(roof);const spoiler=new THREE.Mesh(new THREE.BoxGeometry(2.25,.12,.35),new THREE.MeshStandardMaterial({color:0x171a18}));spoiler.position.set(0,.75,1.95);spoiler.castShadow=true;carGroup.add(spoiler);
+for(let x of [-1.05,1.05])for(let z of [-1.45,1.45]){const tire=new THREE.Mesh(new THREE.CylinderGeometry(.48,.48,.32,16),new THREE.MeshStandardMaterial({color:0x171817,roughness:.85}));tire.rotation.z=Math.PI/2;tire.castShadow=true;tire.userData.wheel=true;carGroup.add(tire);tire.position.set(x,.1,z)}scene.add(carGroup);
+
+const keys={};addEventListener('keydown',e=>keys[e.key.toLowerCase()]=true);addEventListener('keyup',e=>keys[e.key.toLowerCase()]=true);
+function bindTouch(id,key){const el=document.getElementById(id);el.addEventListener('pointerdown',e=>{e.preventeDefault();keys[key]=true});el.addEventListener('pointerup',()=>keys[key]=false);el.addEventListener('pointercancel',()=>keys[key]=false)}bindTouch('gas','w');bindTouch('brake','s');bindTouch('left','a');bindTouch('right','d');
+
+let nextCP=0,best=Infinity,startTime=performance.now(),counting=true;const countdown=document.getElementById('countdown');let count=3;countdown.textContent='3';countdown.classList.add('show');const countInt=setInterval(()=>{count--;if(count>0)countdown.textContent=count;else if(count===0)countdown.textContent='GO';else{clearInterval(countInt);countdown.classList.remove('show');counting=false}},700);
+const toast=document.getElementById('toast');
+function showToast(s){toast.textContent=s;toast.classList.add('show');clearTimeout(showToast.t);showToast.t=setTimeout(()=>toast.classList.remove('show'),1400)}
+
+let clock=new THREE.Clock();function animate(){requestAnimationFrame(animate);const dt=Math.min(clock.getDelta(),.05);world.step(1/60,dt,3);
+const throttle=(keys.w||keys.arrowup?1:0)-(keys.s||keys.arrowdown?1:0);const steer=(keys.a||keys.arrowleft?1:0)-(keys.d||keys.arrowright?1:0);
+if(!counting){vehicle.applyEngineForce(-throttle*5200,2);vehicle.applyEngineForce(-throttle*5200,3);vehicle.setSteeringValue(steer*.34,0);vehicle.setSteeringValue(steer*.34,1)}else{vehicle.applyEngineForce(0,2);vehicle.applyEngineForce(0,3)}
+carGroup.position.copy(car.position);carGroup.quaternion.copy(car.quaternion);
+for(let i=0;i<vehicle.wheelInfos.length;i++){vehicle.updateWheelTransform(i);const t=vehicle.wheelInfos[i].worldTransform;const wheel=carGroup.children.find(c=>c.userData.wheel&&c===carGroup.children.find((q,j)=>q.userData.wheel&&j===i+4));if(wheel){wheel.position.copy(t.position);wheel.quaternion.copy(t.quaternion)}}
+// stable camera
+const offset=new THREE.Vector3(0,6.5,10).applyQuaternion(carGroup.quaternion);const target=carGroup.position.clone().add(new THREE.Vector3(0,1.2,0));camera.position.lerp(target.clone().add(offset),.055);camera.lookAt(target);
+const kmh=Math.round(car.velocity.length()*3.6);document.getElementById('speed').textContent=String(kmh).padStart(3,'0');document.getElementById('gear').textContent=throttle<-.1?'R':throttle>.1?'D':'N';
+const cp=checkpoints[nextCP];if(cp&&car.position.distanceTo(new CANNON.Vec3(cp.x,car.position.y,cp.z))<7){nextCP++;showToast(nextCP===4?'Finish gate opened':'Checkpoint '+nextCP);document.getElementById('checkpoint').textContent=(nextCP%4+1)+' / 4';if(nextCP===4){const elapsed=performance.now()-startTime;if(elapsed<best)best=elapsed;document.getElementById('time').textContent=format(best);nextCP=0;startTime=performance.now();}}
+renderer.render(scene,camera)}
+function format(ms){if(!isFinite(ms)||ms===Infinity)return'00:00.000';const m=Math.floor(ms/60000),s=Math.floor(ms%60000/1000),x=Math.floor(ms%1000);return String(m).padStart(2,'0')+':'+String(s).padStart(2,'0')+'.'+String(x).padStart(3,'0')}
+animate();addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+</script>
+</body>
+</html>
